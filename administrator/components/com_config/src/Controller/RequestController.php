@@ -156,7 +156,7 @@ class RequestController extends BaseController
             return;
         }
 
-        $formData                         = (array) $this->app->getUserState('com_config.config.global.data', []);
+        $formData = (array) $this->app->getUserState('com_config.config.global.data', []);
 
         if (!\in_array((string) ($formData['mailer'] ?? 'mail'), ['mail', 'sendmail', 'smtp', 'smtpoauth2'], true)) {
             $formData['mailer'] = 'mail';
