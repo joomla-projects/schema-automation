@@ -15,6 +15,7 @@ use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\ItemModel;
 use Joomla\CMS\Table\Content;
+use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Component\Content\Administrator\Extension\ContentComponent;
 use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
@@ -73,6 +74,52 @@ class ArticleModel extends ItemModel
         }
 
         $this->setState('filter.language', Multilanguage::isEnabled());
+    }
+
+    /**
+     * Check if the current request is an admin preview (without requiring shared sessions).
+     *
+     * @return bool
+     *
+     * @since   __DEPLOY_VERSION__
+     */
+    protected function isAdminPreview(): bool
+    {
+        $app   = Factory::getApplication();
+        $input = $app->getInput();
+
+        $token = $input->getString('preview_token', '');
+
+        if (empty($token)) {
+            return false;
+        }
+
+        $db      = $this->getDatabase();
+        $pk      = (int) $this->getState('article.id');
+        $nowDate = Factory::getDate()->toSql();
+
+        $query = $db->createQuery()
+            ->select($db->quoteName('user_id'))
+            ->from($db->quoteName('#__content_preview_tokens'))
+            ->where($db->quoteName('token') . ' = :token')
+            ->where($db->quoteName('article_id') . ' = :pk')
+            ->where($db->quoteName('expires') . ' >= :now')
+            ->bind(':token', $token)
+            ->bind(':pk', $pk, ParameterType::INTEGER)
+            ->bind(':now', $nowDate);
+
+        $db->setQuery($query);
+        $userId = (int) $db->loadResult();
+
+        if (!$userId) {
+            return false;
+        }
+
+        $previewUser = Factory::getContainer()
+            ->get(UserFactoryInterface::class)
+            ->loadUserById($userId);
+
+        return $previewUser->authorise('core.edit.state', 'com_content');
     }
 
     /**
@@ -176,8 +223,11 @@ class ArticleModel extends ItemModel
                     $query->whereIn($db->quoteName('a.language'), [Factory::getLanguage()->getTag(), '*'], ParameterType::STRING);
                 }
 
+                $isPreview = $this->isAdminPreview();
+
                 if (
-                    !$user->authorise('core.edit.state', 'com_content.article.' . $pk)
+                    !$isPreview
+                    && !$user->authorise('core.edit.state', 'com_content.article.' . $pk)
                     && !$user->authorise('core.edit', 'com_content.article.' . $pk)
                 ) {
                     // Filter by start and end dates.
@@ -206,7 +256,7 @@ class ArticleModel extends ItemModel
                 $published = $this->getState('filter.published');
                 $archived  = $this->getState('filter.archived');
 
-                if (is_numeric($published)) {
+                if (!$isPreview && is_numeric($published)) {
                     $query->whereIn($db->quoteName('a.state'), [(int) $published, (int) $archived]);
                 }
 
@@ -219,7 +269,7 @@ class ArticleModel extends ItemModel
                 }
 
                 // Check for published state if filter set.
-                if ((is_numeric($published) || is_numeric($archived)) && ($data->state != $published && $data->state != $archived)) {
+                if (!$isPreview && (is_numeric($published) || is_numeric($archived)) && ($data->state != $published && $data->state != $archived)) {
                     throw new \Exception(Text::_('COM_CONTENT_ERROR_ARTICLE_NOT_FOUND'), 404);
                 }
 
