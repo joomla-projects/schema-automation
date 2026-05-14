@@ -10,12 +10,14 @@
 
 namespace Joomla\Component\Tags\Site\View\Tag;
 
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\Feed\FeedItem;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Router\Route;
 use Joomla\Component\Tags\Site\Model\TagModel;
+use Joomla\Registry\Registry;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -79,15 +81,25 @@ class FeedView extends BaseHtmlView
         $items = $model->getItems();
 
         if ($items !== false) {
+            $contentParams = ComponentHelper::getParams('com_content');
+            $feedSummary   = $contentParams->get('feed_summary', 0);
+
             foreach ($items as $item) {
                 // Strip HTML from feed item title
                 $title = $this->escape($item->core_title);
                 $title = html_entity_decode($title, ENT_COMPAT, 'UTF-8');
 
                 // Strip HTML from feed item description text
+                $author = $item->core_created_by_alias ?: $item->author;
+                $date   = ($item->displayDate ? date('r', strtotime($item->displayDate)) : '');
+
                 $description = $item->core_body;
-                $author      = $item->core_created_by_alias ?: $item->author;
-                $date        = ($item->displayDate ? date('r', strtotime($item->displayDate)) : '');
+
+                if ($item->type_alias === 'com_content.article' && isset($item->fulltext)) {
+                    $articleParams = new Registry($item->attribs);
+                    $showIntro     = $articleParams->get('show_intro', $contentParams->get('show_intro', 1));
+                    $description   = ($showIntro ? $item->core_body : '') . ($feedSummary ? $item->fulltext : '');
+                }
 
                 // Load individual item creator class
                 $feeditem              = new FeedItem();
